@@ -1,0 +1,912 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RSSI stats v2: design mock (throwaway)</title>
+<!-- PROTOTYPE, throwaway. Question: how should an installer see which devices hear each other badly?
+     v2 after PK's decisions: Signal tab with compact read + table, table dialog, overlay legend, line style under Advanced. -->
+<style>
+.mock{font:13px/1.45 var(--font-sans,system-ui,sans-serif)}
+.mockbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 0 8px}
+.mockbar .grp{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.mockbar .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground,#667);margin-right:4px}
+.mockbar button{font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--border,#ccd);background:transparent;color:inherit;cursor:pointer}
+.mockbar button.on{background:var(--foreground,#222);color:var(--background,#fff);border-color:transparent}
+.mocknote{font-size:12px;color:var(--muted-foreground,#667);margin:0 2px 10px}
+
+/* ---------- the app (its own light look) ---------- */
+.app{position:relative;background:#f3f4f6;color:#1f2933;border:1px solid #d3d8de;border-radius:12px;overflow:hidden;font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:light}
+.app *{box-sizing:border-box}
+.app button{font:inherit;color:inherit}
+.muted{color:#66727f}.small{font-size:12px}.tiny{font-size:11px}
+.top{display:flex;align-items:center;gap:8px 10px;padding:8px 12px;background:#fff;border-bottom:1px solid #e4e7eb;flex-wrap:wrap;min-height:50px}
+.brand{font-weight:700;display:flex;align-items:center;gap:7px}
+.brand i{width:18px;height:18px;border-radius:5px;background:linear-gradient(135deg,#ffd76a,#f59f00);display:inline-block}
+.crumb{color:#66727f}
+.sel{border:1px solid #e1e5ea;border-radius:7px;padding:3px 8px;background:#fff}
+.tools{display:flex;gap:2px}
+.tool{padding:4px 9px;border-radius:6px;color:#66727f}
+.tool.on{background:#eef0f3;color:#1f2933}
+.grow{flex:1}
+.tb{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;border:1px solid #dfe3e8;background:#fff;cursor:pointer;white-space:nowrap}
+.tb:hover{border-color:#c4cad2}
+.tb.on{background:#1f2933;color:#fff;border-color:#1f2933}
+.tb svg{display:block}
+.chip{display:inline-flex;gap:7px;align-items:center;padding:4px 10px;border-radius:999px;background:#eef0f3;font-size:12px;color:#3e4c59;white-space:nowrap;border:0;cursor:pointer}
+.chip .d{width:8px;height:8px;border-radius:50%;display:inline-block}
+.chip.read{background:#e8edff;color:#2f47b8}
+.chip.read.paused{background:#fff4e0;color:#8a4b00}
+.chip .mini{width:52px;height:4px;border-radius:2px;background:#c8d2fa;overflow:hidden;display:inline-block}
+.chip .mini i{display:block;height:100%;background:#3b5bdb}
+.chip.read.paused .mini i{background:#d98a00}
+.chip .x{border:0;background:none;padding:0 0 0 2px;cursor:pointer;font-size:14px;line-height:1;color:inherit}
+.spin{width:10px;height:10px;border:2px solid #d98a00;border-right-color:transparent;border-radius:50%;display:inline-block;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.main{display:grid;grid-template-columns:minmax(0,1fr) 340px;align-items:start}
+@media (max-width:1000px){.main{grid-template-columns:1fr}.pane{border-left:0!important;border-top:1px solid #e4e7eb}}
+.planwrap{padding:10px 10px 4px;min-width:0}
+.plan{display:block;width:100%;height:auto;background:#fafbfc;border-radius:8px;touch-action:none;user-select:none;-webkit-user-select:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:8px 4px 8px;font-size:12px;color:#52606d;min-height:38px}
+.lg{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.lg i{width:20px;height:6px;border-radius:3px;display:inline-block}
+.lg i.never{height:0;border-top:2px dashed #98a2ad;border-radius:0}
+.lg i.unk{height:0;border-top:2px dotted #b9c0c8;border-radius:0}
+.lg i.cut{width:16px;height:12px;border-radius:6px;background:#fdecef;border:1.5px solid #c42847}
+.seg{display:inline-flex;border:1px solid #dfe3e8;border-radius:7px;overflow:hidden;background:#fff}
+.seg button{border:0;background:none;padding:3px 9px;font-size:12px;cursor:pointer;color:#52606d}
+.seg button.on{background:#1f2933;color:#fff}
+
+/* plan svg */
+.room{fill:#fff;stroke:#cfd4da;stroke-width:3}
+.room.concrete{stroke:#6b7682;stroke-width:8}
+.rlabel{font-size:14px;fill:#9aa5b1;letter-spacing:.08em;text-transform:uppercase;font-weight:600}
+.links line{stroke:#334155;stroke-width:2}
+.links .arrow{fill:#334155}
+.links.ghost{opacity:.13}
+.dev{cursor:pointer}
+.dev .name{font-size:14px;fill:#3e4c59;paint-order:stroke;stroke:#fafbfc;stroke-width:4px;stroke-linejoin:round;font-weight:500}
+.dev .glyph{font-size:13px;font-weight:700}
+.ring-sel{fill:none;stroke:#1f2933;stroke-width:3}
+.ring-thin{fill:none;stroke:#d98a00;stroke-width:3;stroke-dasharray:5 4}
+.ring-dead{fill:none;stroke:#8a96a3;stroke-width:2.5;stroke-dasharray:2 4}
+.badge rect{fill:#fff;stroke:#c3c9d0}
+.badge text{font-size:11px;fill:#52606d;font-weight:600}
+.hull-o{fill:#c42847;stroke:#c42847;stroke-width:76;stroke-linejoin:round;stroke-linecap:round}
+.hull-i{fill:#fdecef;stroke:#fdecef;stroke-width:72;stroke-linejoin:round;stroke-linecap:round}
+.num{font-size:15px;font-weight:700;fill:#1f2933;paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round;font-variant-numeric:tabular-nums}
+.num.nv{fill:#7b8794;font-weight:600;font-size:13px}
+.relay{cursor:pointer}
+.relay rect{fill:#fff;stroke:#1f2933;stroke-width:2;stroke-dasharray:3 3}
+.relay text{font-size:13px;font-weight:700;fill:#1f2933;paint-order:stroke;stroke:#fafbfc;stroke-width:4px}
+.beam{stroke:#3b5bdb;stroke-width:2.5;stroke-dasharray:5 6;animation:march .5s linear infinite;fill:none}
+.beam.wait{stroke:#8a96a3;animation-duration:1.4s}
+.ask{fill:none;stroke:#3b5bdb;stroke-width:3;animation:pulse 1s ease-out infinite}
+.ask.wait{stroke:#8a96a3;animation-duration:1.6s}
+@keyframes march{to{stroke-dashoffset:-22}}
+@keyframes pulse{0%{r:14px;opacity:.9}100%{r:38px;opacity:0}}
+
+/* pane */
+.pane{background:#fff;border-left:1px solid #e4e7eb;min-height:100%}
+.tabs{display:flex;border-bottom:1px solid #e4e7eb;padding:0 6px}
+.tab{padding:11px 12px 10px;border:0;background:none;cursor:pointer;color:#66727f;display:flex;gap:6px;align-items:center}
+.tab.on{color:#1f2933;box-shadow:inset 0 -2px #1f2933;font-weight:600}
+.xtag{font-size:10px;font-weight:600;letter-spacing:.03em;padding:1px 6px;border-radius:999px;background:#f1e8ff;color:#6b2fd6;text-transform:uppercase}
+.sec{padding:12px 14px;border-bottom:1px solid #edf0f3}
+.sec h3{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#7b8794;margin:0 0 8px;font-weight:600}
+.row{display:flex;align-items:center;gap:8px}
+.opt{display:grid;grid-template-columns:16px 1fr;gap:8px;padding:8px 10px;border:1px solid #e1e5ea;border-radius:9px;margin-bottom:6px;cursor:pointer}
+.opt.on{border-color:#3b5bdb;background:#f3f6ff}
+.opt.off{cursor:default;opacity:.75}
+.opt .rad{width:14px;height:14px;border-radius:50%;border:2px solid #b5bdc7;margin-top:2px}
+.opt.on .rad{border:4px solid #3b5bdb}
+.btn{padding:7px 13px;border-radius:8px;border:1px solid #dfe3e8;background:#fff;cursor:pointer;font-weight:500}
+.btn:hover{border-color:#c4cad2}
+.btn.primary{background:#3b5bdb;color:#fff;border-color:#3b5bdb}
+.btn.sm{padding:4px 9px;font-size:12px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.link{border:0;background:none;padding:0;color:#2f47b8;cursor:pointer;font-weight:500;text-decoration:underline;text-underline-offset:2px}
+.bar{height:7px;background:#e9ecf1;border-radius:4px;overflow:hidden;margin:8px 0 6px}
+.bar i{display:block;height:100%;background:#3b5bdb}
+.bar.paused i{background:repeating-linear-gradient(-45deg,#e5a10e 0 6px,#f3c35a 6px 12px)}
+.tally{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:#52606d;margin:6px 0 10px}
+.tally b{color:#1f2933;font-variant-numeric:tabular-nums}
+.banner{margin:10px 14px 0;padding:8px 10px;border-radius:8px;font-size:12px}
+.banner.demo{background:#f1e8ff;color:#4b1fa3}
+.banner.warn{background:#fff4e0;color:#7a4300}
+.find{display:grid;grid-template-columns:14px 1fr;gap:9px;padding:9px 0;border-top:1px solid #f0f2f5}
+.find:first-of-type{border-top:0;padding-top:2px}
+.find .ic{width:12px;height:12px;border-radius:50%;margin-top:3px}
+.ic.bad{background:#c42847}.ic.warn{background:#e5a10e}.ic.off{background:#fff;border:2px dashed #8a96a3}.ic.info{background:#fff;border:2px solid #9aa5b1}.ic.ok{background:#3c9a4a}
+.find p{margin:2px 0 4px;color:#52606d;font-size:12.5px}
+.acts{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px}
+.verdict{display:inline-flex;align-items:center;gap:6px;font-weight:600;margin:6px 0 8px}
+.nt{width:100%;border-collapse:collapse;font-size:12.5px}
+.nt th{font-weight:600;color:#7b8794;font-size:11px;text-align:left;padding:0 4px 4px}
+.nt th.r,.nt td.r{text-align:right}
+.nt td{padding:4px;border-top:1px solid #f0f2f5}
+.nt tr.click{cursor:pointer}
+.nt tr.click:hover td{background:#f7f8fa}
+.nt tr.hi td{background:#f3f6ff}
+.pill{display:inline-block;min-width:44px;text-align:center;padding:1px 6px;border-radius:5px;font-weight:700;font-variant-numeric:tabular-nums;font-size:12px}
+.pill.nv{background:#fff;border:1.5px dashed #98a2ad;color:#66727f;font-weight:600}
+.pill.uk{background:#f3f4f6;color:#7b8794;font-weight:600}
+.pill .old{font-weight:400;opacity:.85}
+.foot{display:flex;align-items:center;gap:8px;border-bottom:0}
+.kbd{font-size:11px;border:1px solid #d3d8de;border-bottom-width:2px;border-radius:4px;padding:0 5px;color:#52606d}
+.empty{padding:6px 0 10px}
+
+/* table (grid) */
+.dhead{display:flex;align-items:center;gap:10px;padding:10px 14px;flex-wrap:wrap}
+.gridwrap{overflow:auto;max-height:360px;padding:0 14px 6px}
+.mx{border-collapse:separate;border-spacing:2px;font-size:11px;outline:none}
+.mx:focus-visible{outline:2px solid #3b5bdb;outline-offset:4px;border-radius:4px}
+.mx th{font-weight:500;color:#52606d;white-space:nowrap}
+.mx th.rh{position:sticky;left:0;background:#fff;text-align:right;padding-right:6px;z-index:1}
+.mx th.ch{position:sticky;top:0;background:#fff;height:70px;vertical-align:bottom;padding-bottom:4px;z-index:1}
+.mx th.ch span{writing-mode:vertical-rl;transform:rotate(180deg);display:inline-block}
+.mx th.corner{position:sticky;left:0;top:0;z-index:2;background:#fff;text-align:right;vertical-align:bottom;font-size:10px;color:#7b8794;font-weight:500;padding:0 6px 4px 0;line-height:1.2}
+.mx th.on{color:#1f2933;font-weight:700}
+.mx td{width:34px;min-width:34px;height:23px;text-align:center;border-radius:3px;font-variant-numeric:tabular-nums;cursor:pointer;position:relative}
+.mx td.self{background:repeating-linear-gradient(45deg,#f3f4f6 0 3px,#fff 3px 6px);cursor:default}
+.mx td.nv{color:#98a2ad;background:#f7f8fa}
+.mx td.uk{color:#9aa5b1;background:#fbfbfc}
+.mx td.nomac{background:repeating-linear-gradient(-45deg,#eef0f3 0 2px,#fff 2px 6px);color:#b0b8c1}
+.mx td.nr{background:#fbfbfc}
+.mx td.focus{outline:2.5px solid #1f2933;outline-offset:1px;z-index:1}
+.mx td.mirror{outline:2px dashed #1f2933;outline-offset:1px}
+.mx td.old::after{content:"";position:absolute;right:2px;top:2px;width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.7}
+.mx.dimmed td:not(.focus):not(.mirror){opacity:.9}
+.detail{padding:9px 14px;border-top:1px solid #edf0f3;font-size:12.5px;min-height:40px;background:#fcfcfd}
+.keys{padding:0 14px 10px;font-size:11px;color:#7b8794;background:#fcfcfd}
+
+/* settings dialog */
+.modal{position:absolute;inset:0;z-index:20;display:flex;justify-content:center;align-items:flex-start;padding:56px 16px 16px}
+.scrim{position:absolute;inset:0;background:rgba(20,24,31,.38)}
+.dlg{position:relative;background:#fff;border-radius:12px;width:min(720px,100%);display:grid;grid-template-columns:160px minmax(0,1fr);min-height:420px;box-shadow:0 20px 50px rgba(0,0,0,.25);overflow:hidden}
+.dlg.wide{width:min(980px,100%)}
+.dlg nav{background:#f7f8fa;border-right:1px solid #e4e7eb;padding:12px 8px;display:flex;flex-direction:column;gap:2px}
+.dlgt{font-weight:700;padding:2px 8px 10px}
+.nav{border:0;background:none;text-align:left;padding:6px 8px;border-radius:6px;cursor:pointer;color:#52606d}
+.nav.on{background:#e8ebef;color:#1f2933;font-weight:600}
+.dbody{padding:18px 20px;position:relative;min-width:0}
+.dbody h2{font-size:17px;margin:0 0 4px}
+.xclose{position:absolute;right:12px;top:10px;border:0;background:none;font-size:20px;cursor:pointer;color:#66727f}
+.xcard{border:1px solid #e1e5ea;border-radius:10px;padding:12px 14px;margin-top:14px}
+.xrow{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:start}
+.tag{font-size:11px;padding:1px 6px;border-radius:5px;background:#eef0f3;color:#52606d;margin-left:4px}
+.switch{width:38px;height:22px;border-radius:11px;background:#cbd2d9;border:0;position:relative;cursor:pointer;flex:none}
+.switch i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.switch.on{background:#3b5bdb}.switch.on i{left:19px}
+.xon{margin-top:10px;padding-top:10px;border-top:1px solid #f0f2f5;font-size:12.5px}
+.check{display:inline-flex;gap:8px;align-items:center;cursor:pointer;margin:10px 0 4px}
+.check .box{width:16px;height:16px;border-radius:4px;border:2px solid #9aa5b1;display:inline-block}
+.check .box.on{background:#3b5bdb;border-color:#3b5bdb;box-shadow:inset 0 0 0 2px #fff}
+.dbody .gridwrap{padding:0;max-height:300px;margin-top:8px}
+.dbody .detail,.dbody .keys{padding-left:0;padding-right:0;background:none}
+.mesh li{display:flex;gap:8px;align-items:center;padding:4px 0;border-top:1px solid #f0f2f5;list-style:none}
+.mesh ul{margin:0;padding:0}
+/* ---------- v2 ---------- */
+.plan.overlay{box-shadow:0 0 0 2px #c8d2fa}
+.lgtitle{font-weight:700;color:#1f2933;display:inline-flex;gap:5px;align-items:center;margin-right:2px}
+.lgtitle.sig{color:#2f47b8}
+.lg i.dimlink{height:0;border-top:2px solid #334155;opacity:.25;border-radius:0}
+.rb .row{flex-wrap:wrap}
+.split{display:inline-flex}
+.split .btn:first-child{border-radius:8px 0 0 8px}
+.split .caret{border-radius:0 8px 8px 0;border-left:1px solid rgba(255,255,255,.4);padding:4px 8px}
+.menu{margin-top:8px;border:1px solid #e1e5ea;border-radius:9px;overflow:hidden}
+.mi{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;border:0;border-top:1px solid #f0f2f5;background:#fff;padding:7px 10px;text-align:left;cursor:pointer}
+.mi:first-child{border-top:0}
+.mi.on{background:#f3f6ff;box-shadow:inset 3px 0 #3b5bdb}
+.mi.off{opacity:.6;cursor:default}
+.gridwrap.mini{padding:8px 0 0;max-height:none}
+.mx.mini{border-spacing:1px}
+.mx.mini td{width:11px;min-width:11px;height:11px;border-radius:2px;font-size:0}
+.mx.mini th.ch{height:30px;padding-bottom:2px}
+.mx.mini th.ch span{font-size:9px}
+.mx.mini th.rh{font-size:9px;padding-right:3px}
+.mx.mini th.corner{padding:0}
+.mx.mini td.focus{outline-width:2px;outline-offset:0}
+.mx.mini td.mirror{outline-width:1.5px;outline-offset:0}
+.mx.mini td.old::after{display:none}
+.mx td.fade{opacity:.22}
+.detail.mini{padding:8px 0 0;border-top:0;background:none;min-height:0;font-size:12px}
+.later{margin:12px 14px 14px;border:1.5px dashed #c9b8ee;border-radius:10px;padding:10px 12px;background:#fdfcff}
+.latertag{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:999px;background:#ede5ff;color:#5b2bc4}
+.scrim.light{background:rgba(20,24,31,.22)}
+.dlg2{position:relative;background:#fff;border-radius:12px;width:min(1040px,100%);box-shadow:0 20px 50px rgba(0,0,0,.25);overflow:hidden}
+.dlg2 .gridwrap{max-height:440px}
+.dprog{padding:0 14px 10px}
+.dprog .row{flex-wrap:wrap}
+.adv{margin-top:10px;border-top:1px solid #f0f2f5;padding-top:8px}
+.advh{border:0;background:none;padding:2px 0;cursor:pointer;font-weight:600;color:#3e4c59}
+.advb{padding:8px 0 2px}
+.lsopts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:700px){.lsopts{grid-template-columns:1fr}}
+.lsopt{display:flex;flex-direction:column;gap:3px;align-items:flex-start;text-align:left;border:1px solid #e1e5ea;border-radius:9px;padding:8px 10px;background:#fff;cursor:pointer}
+.lsopt.on{border-color:#3b5bdb;background:#f3f6ff;box-shadow:0 0 0 1px #3b5bdb}
+.mx.mini th{padding:0}
+.mx.mini th.ch{padding:0 0 2px}
+.mx.mini th.ch span{line-height:1;font-size:9px}
+.mx.mini th.rh{padding:0 3px 0 0;line-height:1}
+.mx.mini td.uk{background:#cfd5dc}
+.mx.mini td.nv{background:#eceff2}
+.mx.mini td.nr{background:#f7f8fa}
+</style>
+</head>
+<body>
+<div class="mock">
+  <div class="mockbar" id="mockbar">
+    <div class="grp"><span class="lbl">State</span>
+      <button data-act="state:off">1 Off</button>
+      <button data-act="state:ready">2 Ready</button>
+      <button data-act="state:reading">3 Reading</button>
+      <button data-act="state:paused">4 Paused</button>
+      <button data-act="state:one">5 One device read</button>
+      <button data-act="state:overview">6 Whole floor</button>
+      <button data-act="state:device">7 Lamp 14</button>
+      <button data-act="state:dialog">8 Table, expanded</button>
+      <button data-act="state:dialogreading">9 Table while reading</button>
+      <button data-act="state:nodongle">10 No dongle</button>
+      <button data-act="state:demo">11 Demo</button>
+      <button data-act="state:linestyle">12 Line style setting</button>
+    </div>
+  </div>
+  <p class="mocknote">v2, with your decisions; v1 is kept as the backup. Throwaway, made-up data. It all clicks: select or drag dots, press Read (about 40× faster than real), Expand the table (T), arrow keys in either table.</p>
+
+  <div class="app" id="app">
+    <div class="top" id="top"></div>
+    <div class="main">
+      <div class="planwrap">
+        <svg class="plan" id="plan" viewBox="0 0 1000 640" role="img" aria-label="Floor plan">
+          <g id="layer"></g>
+          <g id="fx"><line id="beam" class="beam" x1="0" y1="0" x2="0" y2="0" style="display:none"/><circle id="pulse" class="ask" cx="0" cy="0" r="14" style="display:none"/></g>
+        </svg>
+        <div class="legend" id="legend"></div>
+      </div>
+      <aside class="pane" id="pane"></aside>
+    </div>
+    <div id="modal"></div>
+  </div>
+</div>
+
+<script id="model">
+// ---------- model: data, simulated devices, analysis. Pure: no DOM. ----------
+const BANDS=[
+  {k:'excellent',min:-55,label:'Excellent',c:'#0b7d6e',w:7,fg:'#fff'},
+  {k:'good',min:-65,label:'Good',c:'#4fae4a',w:5.5,fg:'#fff'},
+  {k:'fair',min:-75,label:'Fair',c:'#e2b11f',w:4.2,fg:'#1f2933'},
+  {k:'weak',min:-95,label:'Weak',c:'#ec7330',w:3,fg:'#fff'},
+  {k:'unusable',min:-Infinity,label:'Unusable',c:'#c42847',w:2.2,fg:'#fff'},
+];
+const band=v=>BANDS.find(b=>v>=b.min);
+const USABLE=-75, NEVER_DBM=-99, TIMEOUT_S=5, OLD_S=600;
+const ROOMS=[
+  {id:'meet',name:'Meeting',x:20,y:20,w:280,h:220},
+  {id:'kitch',name:'Kitchen',x:300,y:20,w:440,h:200},
+  {id:'corr',name:'Corridor',x:20,y:240,w:280,h:180},
+  {id:'recep',name:'Reception',x:20,y:420,w:280,h:200},
+  {id:'open',name:'Open office',x:300,y:220,w:440,h:400},
+  {id:'store',name:'Storage',x:740,y:20,w:240,h:240,concrete:true},
+  {id:'work',name:'Workshop',x:740,y:260,w:240,h:360},
+];
+const DEV0=[
+  {id:'L1',name:'Lamp 1',type:'lamp',x:90,y:90},
+  {id:'L2',name:'Lamp 2',type:'lamp',x:220,y:150},
+  {id:'S1',name:'Switch 1',type:'switch',x:276,y:210},
+  {id:'L3',name:'Lamp 3',type:'lamp',x:400,y:100},
+  {id:'P1',name:'Sensor 1',type:'sensor',x:520,y:48},
+  {id:'L4',name:'Lamp 4',type:'lamp',x:640,y:110},
+  {id:'S2',name:'Switch 2',type:'switch',x:46,y:384},
+  {id:'L5',name:'Lamp 5',type:'lamp',x:170,y:330},
+  {id:'L6',name:'Lamp 6',type:'lamp',x:110,y:510,refuses:'RSSI stats not supported (firmware 2.1)'},
+  {id:'D1',name:'Dimmer 1',type:'dimmer',x:276,y:452},
+  {id:'D2',name:'Dimmer 2',type:'dimmer',x:180,y:590,mac:false},
+  {id:'L7',name:'Lamp 7',type:'lamp',x:390,y:310},
+  {id:'L8',name:'Lamp 8',type:'lamp',x:530,y:310},
+  {id:'L9',name:'Lamp 9',type:'lamp',x:670,y:310},
+  {id:'L10',name:'Lamp 10',type:'lamp',x:390,y:500},
+  {id:'L11',name:'Lamp 11',type:'lamp',x:530,y:500},
+  {id:'L12',name:'Lamp 12',type:'lamp',x:670,y:500},
+  {id:'S3',name:'Switch 3',type:'switch',x:322,y:594},
+  {id:'S4',name:'Switch 4',type:'switch',x:772,y:226},
+  {id:'L14',name:'Lamp 14',type:'lamp',x:930,y:72},
+  {id:'P2',name:'Sensor 2',type:'sensor',x:862,y:380,dead:true},
+  {id:'L13',name:'Lamp 13',type:'lamp',x:935,y:585},
+];
+const LINKS=[['S1','L1'],['S1','L2'],['S2','L5'],['D1','L6'],['S3','L7'],['S3','L8'],['S3','L9'],['S3','L10'],['S3','L11'],['S3','L12'],['P1','L3'],['P1','L4'],['S4','L14'],['P2','L13']];
+const TX={lamp:1,switch:-6,sensor:-4,dimmer:-1}, RX={lamp:0,switch:-2,sensor:-1,dimmer:0};
+const ELSEWHERE={L3:1,L4:2,P1:1,L14:1,L13:1}; // heard, but not on this Area
+
+function hash(s){let x=2166136261;for(let i=0;i<s.length;i++){x^=s.charCodeAt(i);x=Math.imul(x,16777619);}return (x>>>0)/4294967296;}
+function roomAt(x,y){return ROOMS.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)||ROOMS[0];}
+function sim(a,b){ // how a hears b, in dBm (Demo-style: distance, walls, per-device radio)
+  const ra=roomAt(a.x,a.y), rb=roomAt(b.x,b.y);
+  const d=Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)/25);
+  let r=-40-28*Math.log10(d);
+  if(ra!==rb) r-=4;
+  if(!!ra.concrete!==!!rb.concrete) r-=22;
+  return r+TX[b.type]+RX[a.type]+(hash(a.id+'>'+b.id)*6-3);
+}
+function ask(devs,a,b){ // one question to a about b; the record a sends back
+  if(a.dead) return {kind:'noanswer'};
+  if(a.refuses) return {kind:'refused',reason:a.refuses};
+  const r=sim(a,b);
+  if(r<NEVER_DBM) return {kind:'norecord'};
+  const avg=Math.round(r), j=hash(b.id+'~'+a.id), spread=r<USABLE?8:4;
+  const hears=devs.filter(o=>o!==a&&sim(a,o)>=NEVER_DBM).length+(ELSEWHERE[a.id]||0);
+  const age=b.dead?1980+Math.round(j*400):Math.round(1+j*(r<USABLE?200:25));
+  return {kind:'num',avg,min:avg-2-Math.round(j*spread),max:avg+1+Math.round((1-j)*spread*.6),age,hears};
+}
+function makeQueue(devs,scope){ // nearest pairs first, so a stopped read still shows what matters
+  const q=[], add=(a,b)=>{if(a!==b&&b.mac!==false)q.push({a:a.id,b:b.id,d:Math.hypot(a.x-b.x,a.y-b.y)})};
+  if(scope==='all'){for(const a of devs)for(const b of devs)add(a,b);}
+  else{const s=devs.find(d=>d.id===scope);for(const o of devs){add(s,o);add(o,s);}}
+  q.sort((x,y)=>x.d-y.d||(x.a+x.b<y.a+y.b?-1:1));
+  return q;
+}
+function dirOf(ans,a,b){ // what we know about "a hears b"
+  if(b.mac===false) return {s:'unk',why:'nomac'};
+  const r=ans.get(a.id+'>'+b.id);
+  if(!r) return {s:'unk',why:'notread'};
+  if(r.kind==='num') return {s:'num',v:r.avg,r};
+  if(r.kind==='norecord') return {s:'never'};
+  return {s:'unk',why:r.kind,reason:r.reason};
+}
+const hardUnknown=d=>d.s==='unk'&&(d.why==='nomac'||d.why==='refused');
+function pairOf(ans,a,b){
+  const ab=dirOf(ans,a,b), ba=dirOf(ans,b,a);
+  const nums=[ab,ba].filter(d=>d.s==='num').map(d=>d.v);
+  const never=ab.s==='never'||ba.s==='never';
+  let usable=null; // true, false, or null = not settled yet
+  if(never||nums.some(v=>v<USABLE)) usable=false;
+  else if(nums.length===2) usable=true;
+  else if(nums.length===1&&(hardUnknown(ab)||hardUnknown(ba))) usable=true;
+  const weakest=nums.length?Math.min(...nums):null;
+  let rank=-1e9;
+  if(nums.length===2) rank=weakest;
+  else if(nums.length===1){const o=ab.s==='num'?ba:ab; rank=o.s==='never'?weakest-200:hardUnknown(o)?weakest:weakest-100;}
+  return {a,b,ab,ba,usable,weakest,rank,never,known:nums.length>0};
+}
+function analyse(devs,ans,dead){
+  const pairs=[], byDev=new Map(devs.map(d=>[d.id,[]]));
+  for(let i=0;i<devs.length;i++)for(let j=i+1;j<devs.length;j++){const p=pairOf(ans,devs[i],devs[j]);pairs.push(p);byDev.get(p.a.id).push(p);byDev.get(p.b.id).push(p);}
+  const live=devs.filter(d=>!dead.has(d.id)), isLive=new Set(live.map(d=>d.id));
+  const other=(p,id)=>p.a.id===id?p.b:p.a;
+  const liveOf=id=>byDev.get(id).filter(p=>isLive.has(other(p,id).id));
+  const usableOf=id=>liveOf(id).filter(p=>p.usable===true);
+  const settled=id=>liveOf(id).every(p=>p.usable!==null);
+  const asked=id=>byDev.get(id).some(p=>p.known);
+  const compOf=new Map(), comps=[];
+  for(const d of live){
+    if(compOf.has(d.id))continue;
+    const c=[], st=[d.id]; compOf.set(d.id,comps.length);
+    while(st.length){const x=st.pop();c.push(x);for(const p of usableOf(x)){const y=other(p,x).id;if(!compOf.has(y)){compOf.set(y,comps.length);st.push(y);}}}
+    comps.push(c);
+  }
+  const islands=[];
+  for(const c of comps){
+    if(c.length>=live.length/2||!c.every(settled)||!c.every(asked))continue;
+    let bridge=null;
+    for(const id of c)for(const p of liveOf(id)){if(c.includes(other(p,id).id)||!p.known)continue;if(!bridge||p.rank>bridge.rank)bridge=p;}
+    islands.push({members:c.map(id=>devs.find(d=>d.id===id)),bridge,outside:live.length-c.length});
+  }
+  const inIsland=new Set(islands.flatMap(i=>i.members.map(m=>m.id)));
+  const thin=[]; let good=0, judged=0;
+  for(const d of live){
+    if(!asked(d.id))continue;
+    const u=usableOf(d.id);
+    if(settled(d.id)){judged++; if(u.length>=2)good++;}
+    if(!inIsland.has(d.id)&&u.length===1&&settled(d.id))thin.push({d,p:u[0],via:other(u[0],d.id)});
+  }
+  const deadInfo=[...dead].map(id=>{
+    const d=devs.find(x=>x.id===id); let best=null;
+    for(const o of devs){if(o===d)continue;const r=ans.get(o.id+'>'+id);if(r&&r.kind==='num'&&(!best||r.age<best.r.age))best={o,r};}
+    return {d,best};
+  });
+  const refused=devs.filter(d=>[...ans.entries()].some(([k,r])=>k.startsWith(d.id+'>')&&r.kind==='refused')).map(d=>({d,reason:d.refuses}));
+  const nomac=devs.filter(d=>d.mac===false&&asked(d.id));
+  return {pairs,byDev,other,usableOf,settled,asked,islands,thin,deadInfo,refused,nomac,good,judged,live};
+}
+if(typeof module!=='undefined')module.exports={BANDS,band,ROOMS,DEV0,LINKS,sim,ask,makeQueue,analyse,pairOf,roomAt};
+</script>
+
+<script>
+// ---------- UI ----------
+const $=s=>document.querySelector(s);
+const fmt=v=>(v<0?'−':'')+Math.abs(v);
+const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
+function ago(s){if(s<60)return `${s} s ago`;if(s<3600)return `${Math.round(s/60)} min ago`;return `${Math.round(s/3600)} h ago`;}
+function dur(sec){if(sec<60)return 'under a minute';if(sec<90)return 'about a minute';return `about ${Math.round(sec/60)} min`;}
+function hhmm(){const d=new Date();return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0');}
+const AREA='Level 2';
+const WAVE='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="11" r="1.4" fill="currentColor" stroke="none"/><path d="M5.2 8.4a4 4 0 0 1 5.6 0M3 6.2a7 7 0 0 1 10 0"/></svg>';
+const TYPE={lamp:{f:'#fff4cc',s:'#b07d00',g:'L',n:'lamp'},switch:{f:'#e7ecff',s:'#3b5bdb',g:'S',n:'switch'},sensor:{f:'#f1e8ff',s:'#7c3aed',g:'M',n:'sensor'},dimmer:{f:'#e3f6f2',s:'#0f8a74',g:'D',n:'dimmer'}};
+
+const code=d=>TYPE[d.type].g+(d.name.match(/\d+/)||[''])[0];
+const S={ls:'split'};
+let devs=[], R=null, writeTimer=null;
+const byId=id=>devs.find(d=>d.id===id);
+const idx=id=>devs.findIndex(d=>d.id===id);
+
+function reset(){
+  if(R&&R.timer)clearTimeout(R.timer); clearTimeout(writeTimer);
+  devs=DEV0.map(d=>({...d})); R=null;
+  Object.assign(S,{experiment:true,settingsOpen:false,section:'experiments',advOpen:false,dongle:'on',overlay:true,tab:'signal',selected:null,focus:null,cell:null,filter:'best2',dialog:false,answers:new Map(),dead:new Set(),moved:new Set(),lastRead:null,scope:'all',scopeMenu:false,writing:false});
+}
+
+// ---------- reading ----------
+function startRead(scope,silent){
+  if(R&&R.timer)clearTimeout(R.timer);
+  if(scope==='all'){S.dead.clear();S.moved.clear();}else{S.dead.delete(scope);S.moved.delete(scope);}
+  R={scope,q:makeQueue(devs,scope),i:0,miss:{},skipped:new Set(),cur:null,t:0,waiting:false,timer:null,c:{num:0,never:0,noanswer:0,refused:0,skipped:0}};
+  if(!silent)R.timer=setTimeout(tick,60);
+}
+function step(){
+  while(R.i<R.q.length&&R.skipped.has(R.q[R.i].a)){const x=R.q[R.i++];S.answers.set(x.a+'>'+x.b,{kind:'skipped'});R.c.skipped++;}
+  if(R.i>=R.q.length)return false;
+  const x=R.q[R.i++], ans=ask(devs,byId(x.a),byId(x.b));
+  S.answers.set(x.a+'>'+x.b,ans); R.cur=x;
+  if(ans.kind==='noanswer'){R.miss[x.a]=(R.miss[x.a]||0)+1;R.c.noanswer++;R.t+=TIMEOUT_S;if(R.miss[x.a]>=2){R.skipped.add(x.a);S.dead.add(x.a);}}
+  else{R.miss[x.a]=0;R.t+=1;R.c[ans.kind==='norecord'?'never':ans.kind]++;}
+  return true;
+}
+function nextQ(){let i=R.i;while(i<R.q.length&&R.skipped.has(R.q[i].a))i++;return i<R.q.length?R.q[i]:null;}
+function left(){let n=0;for(let i=R.i;i<R.q.length;i++)if(!R.skipped.has(R.q[i].a))n++;return n;}
+function tick(){
+  if(!R)return; R.timer=null;
+  if(S.writing){render();return;}
+  const per=Math.max(1,Math.round(R.q.length/110));
+  for(let k=0;k<per;k++){
+    const nq=nextQ();
+    if(nq&&byId(nq.a).dead&&!R.waiting){R.waiting=true;R.cur=nq;render();R.timer=setTimeout(tick,700);return;}
+    const wasWait=R.waiting; R.waiting=false;
+    if(!step()){finishRead(false);render();return;}
+    if(wasWait)break;
+  }
+  render(); R.timer=setTimeout(tick,90);
+}
+function finishRead(instant,stopped){
+  S.lastRead={scope:R.scope,at:instant?'14:32':hhmm(),t:R.t,total:R.q.length,done:R.i,c:R.c,stopped:!!stopped};
+  if(R.timer)clearTimeout(R.timer); R=null;
+}
+function runTo(frac){const stop=Math.floor(R.q.length*frac);while(R.i<stop&&step());}
+function resume(){if(R&&!R.timer&&!S.writing)R.timer=setTimeout(tick,60);}
+
+// ---------- states ----------
+function select(id){S.selected=id;S.focus=null;S.cell=null;if(id)S.scope='device';}
+const STATES={
+  off(){S.experiment=false;S.settingsOpen=true;S.section='experiments';S.overlay=false;S.tab='mesh';},
+  ready(){select('L14');},
+  reading(){startRead('all',true);runTo(.38);resume();},
+  paused(){startRead('all',true);runTo(.56);S.writing=true;},
+  one(){startRead('L14',true);runTo(1);finishRead(true);select('L14');},
+  overview(){startRead('all',true);runTo(1);finishRead(true);},
+  device(){STATES.overview();select('L14');},
+  dialog(){STATES.overview();S.dialog=true;S.cell={r:idx('S4'),c:idx('L9')};},
+  dialogreading(){startRead('all',true);runTo(.3);resume();S.dialog=true;},
+  nodongle(){STATES.overview();S.dongle='off';},
+  demo(){S.dongle='demo';startRead('L14',true);runTo(1);finishRead(true);select('L14');},
+  linestyle(){STATES.overview();S.settingsOpen=true;S.section='experiments';S.advOpen=true;},
+};
+function setState(name){reset();S.state=name;STATES[name]();render();keepCellVisible();if(S.dialog)setTimeout(()=>$('#mx')&&$('#mx').focus({preventScroll:true}),0);}
+
+// ---------- plan ----------
+function focusPair(){if(S.cell){const a=devs[S.cell.r],b=devs[S.cell.c];if(a&&b&&a!==b)return [a.id,b.id];}return S.focus;}
+function linesOn(){return S.experiment&&S.overlay;}
+function visible(an){
+  const known=an.pairs.filter(p=>p.known);
+  let list;
+  if(S.selected)list=known.filter(p=>p.a.id===S.selected||p.b.id===S.selected);
+  else if(S.filter==='all')list=known;
+  else{const set=new Set();for(const d of devs)an.byDev.get(d.id).filter(p=>p.known).sort((x,y)=>y.rank-x.rank).slice(0,2).forEach(p=>set.add(p));an.islands.forEach(i=>i.bridge&&set.add(i.bridge));list=[...set];}
+  return list.sort((x,y)=>y.rank-x.rank);
+}
+function segStyle(d){
+  if(d.s==='num'){const b=band(d.v);return {c:b.c,w:b.w};}
+  if(d.s==='never')return {c:'#98a2ad',w:2.4,dash:'7 6'};
+  return {c:'#b9c0c8',w:2,dash:'1 6'};
+}
+function ln(x1,y1,x2,y2,st,extra=''){return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${st.c}" stroke-width="${st.w}"${st.dash?` stroke-dasharray="${st.dash}" stroke-linecap="round"`:' stroke-linecap="butt"'} ${extra}/>`;}
+function numText(x,y,d){
+  if(d.s==='num')return `<text class="num" x="${x.toFixed(1)}" y="${y.toFixed(1)}" dy="5" text-anchor="middle">${fmt(d.v)}</text>`;
+  return ''; // dashed or dotted half already says it
+}
+function pairSVG(p,o){
+  const a=p.a,b=p.b,dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L,r=17;
+  const ax=a.x+ux*r,ay=a.y+uy*r,bx=b.x-ux*r,by=b.y-uy*r,mx=(ax+bx)/2,my=(ay+by)/2;
+  const sa=segStyle(p.ab),sb=segStyle(p.ba);
+  const moved=S.moved.has(a.id)||S.moved.has(b.id);
+  const op=(o.dim?.2:1)*(moved?.35:1);
+  let s=`<g opacity="${op}">`;
+  if(S.ls==='lanes'){
+    const nx=-uy*3.4,ny=ux*3.4;
+    s+=ln(ax,ay,bx,by,{c:'#fff',w:Math.max(sa.w,sb.w)*0+11},'opacity=".9"');
+    s+=ln(ax+nx,ay+ny,bx+nx,by+ny,{...sa,w:Math.min(sa.w,3.4)})+`<circle cx="${(ax+nx).toFixed(1)}" cy="${(ay+ny).toFixed(1)}" r="3.4" fill="${sa.c}"/>`;
+    s+=ln(ax-nx,ay-ny,bx-nx,by-ny,{...sb,w:Math.min(sb.w,3.4)})+`<circle cx="${(bx-nx).toFixed(1)}" cy="${(by-ny).toFixed(1)}" r="3.4" fill="${sb.c}"/>`;
+  }else if(S.ls==='gradient'){
+    const id='g'+a.id+'_'+b.id+(o.hi?'h':'');
+    const w=(sa.w+sb.w)/2, oneway=p.never;
+    s+=`<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}"><stop offset="0" stop-color="${sa.c}"/><stop offset="1" stop-color="${sb.c}"/></linearGradient></defs>`;
+    s+=ln(ax,ay,bx,by,{c:'#fff',w:w+4},'opacity=".9"');
+    s+=`<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="url(#${id})" stroke-width="${w}" stroke-linecap="round"${oneway?' stroke-dasharray="9 6"':''}/>`;
+  }else{
+    s+=ln(ax,ay,bx,by,{c:'#fff',w:Math.max(sa.w,sb.w)+4},'opacity=".9"');
+    s+=ln(ax,ay,mx,my,sa)+ln(bx,by,mx,my,sb);
+  }
+  s+='</g>';
+  let lab='';
+  if(o.labels){
+    // numbers sit beside the line, on its upper side (names sit under the dots)
+    let nx=-uy,ny=ux; if(ny>0||(ny===0&&nx>0)){nx=-nx;ny=-ny;}
+    const k=S.ls==='lanes'?16:13;
+    lab=numText(ax+(bx-ax)*.27+nx*k,ay+(by-ay)*.27+ny*k,p.ab)+numText(ax+(bx-ax)*.73+nx*k,ay+(by-ay)*.73+ny*k,p.ba);
+  }
+  return {line:s,lab};
+}
+function hullPts(pts){
+  if(pts.length<3)return pts;
+  pts=[...pts].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const lo=[],up=[];
+  for(const p of pts){while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p);}
+  for(const p of pts.slice().reverse()){while(up.length>=2&&cr(up[up.length-2],up[up.length-1],p)<=0)up.pop();up.push(p);}
+  return lo.slice(0,-1).concat(up.slice(0,-1));
+}
+function hullSVG(isl){
+  const pts=hullPts(isl.members.map(m=>[m.x,m.y]));
+  const d=pts.length===1?`M${pts[0][0]} ${pts[0][1]} l0.1 0`:'M'+pts.map(p=>p.join(' ')).join(' L')+(pts.length>2?' Z':'');
+  return `<g><title>Cut off: no link at fair or better to the rest</title><path d="${d}" class="hull-o"/><path d="${d}" class="hull-i"/></g>`;
+}
+function badge(text,x,y){const w=text.length*6.6+12;return `<g class="badge" transform="translate(${x},${y})"><rect x="0" y="-9" width="${w}" height="18" rx="9"/><text x="${w/2}" y="4" text-anchor="middle">${text}</text></g>`;}
+function planLayer(an){
+  let g='';
+  for(const r of ROOMS)g+=`<rect class="room${r.concrete?' concrete':''}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>`;
+  for(const r of ROOMS)g+=`<text class="rlabel" x="${r.x+14}" y="${r.y+26}">${r.name}${r.concrete?' · concrete':''}</text>`;
+  const on=linesOn(), has=S.answers.size>0;
+  if(on&&has)an.islands.forEach(i=>g+=hullSVG(i));
+  let links='';
+  for(const [f,t] of LINKS){const a=byId(f),b=byId(t),dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L;const x1=a.x+ux*16,y1=a.y+uy*16,x2=b.x-ux*16,y2=b.y-uy*16,mx=(x1+x2)/2,my=(y1+y2)/2;links+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><path class="arrow" d="M${mx+ux*6} ${my+uy*6} L${mx-ux*5-uy*5} ${my-uy*5+ux*5} L${mx-ux*5+uy*5} ${my-uy*5-ux*5}Z"/>`;}
+  g+=`<g class="links${on?' ghost':''}">${links}</g>`;
+  let labs='';
+  if(on&&has){
+    const fp=focusPair(), list=visible(an);
+    const fpObj=fp?an.pairs.find(p=>(p.a.id===fp[0]&&p.b.id===fp[1])||(p.a.id===fp[1]&&p.b.id===fp[0])):null;
+    for(const p of list){if(p===fpObj)continue;const o=pairSVG(p,{labels:!!S.selected&&!fpObj,dim:!!fpObj});g+=o.line;labs+=o.lab;}
+    if(fpObj){const o=pairSVG(fpObj,{labels:true,hi:true});g+=o.line;labs+=o.lab;}
+  }
+  g+=labs;
+  const fp=focusPair();
+  for(const d of devs){
+    const t=TYPE[d.type], marks=on&&has;
+    let s=`<g class="dev" data-dev="${d.id}" transform="translate(${d.x},${d.y})"><title>${d.name}</title>`;
+    if(marks&&an.thin.some(x=>x.d===d))s+=`<circle r="21" class="ring-thin"/>`;
+    if(marks&&S.dead.has(d.id))s+=`<circle r="21" class="ring-dead"/>`;
+    if(S.selected===d.id||(fp&&fp.includes(d.id)))s+=`<circle r="${S.selected===d.id?21:19}" class="ring-sel"/>`;
+    s+=`<circle r="14" fill="${t.f}" stroke="${t.s}" stroke-width="2.5"/><text class="glyph" dy="4.5" text-anchor="middle" fill="${t.s}">${t.g}</text>`;
+    s+=`<text class="name" y="34" text-anchor="middle">${d.name}</text>`;
+    if(marks){
+      if(S.dead.has(d.id))s+=badge('no answer',18,-18);
+      else if(an.refused.some(x=>x.d===d))s+=badge('refused',18,-18);
+      else if(d.mac===false)s+=badge('no MAC',18,-18);
+    }
+    if(S.moved.has(d.id)&&on)s+=badge('moved',18,-18);
+    s+='</g>';g+=s;
+  }
+  return g;
+}
+function updateFx(){
+  const beam=$('#beam'),pulse=$('#pulse');
+  const show=R&&R.cur&&!S.writing&&linesOn();
+  beam.style.display=pulse.style.display=show?'':'none';
+  if(!show)return;
+  const a=byId(R.cur.a),b=byId(R.cur.b),dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy)||1;
+  beam.setAttribute('x1',a.x+dx/L*18);beam.setAttribute('y1',a.y+dy/L*18);beam.setAttribute('x2',b.x-dx/L*18);beam.setAttribute('y2',b.y-dy/L*18);
+  pulse.setAttribute('cx',a.x);pulse.setAttribute('cy',a.y);
+  beam.classList.toggle('wait',R.waiting);pulse.classList.toggle('wait',R.waiting);
+}
+// ---------- legend slot: the app's own legend, replaced by the signal legend while the overlay is on ----------
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+function legendHTML(an){
+  if(!linesOn()){
+    return `<span class="lgtitle">Legend</span>${['lamp','switch','sensor','dimmer'].map(t=>`<span class="lg"><svg width="16" height="16"><circle cx="8" cy="8" r="6.5" fill="${TYPE[t].f}" stroke="${TYPE[t].s}" stroke-width="1.6"/></svg>${cap(TYPE[t].n)}</span>`).join('')}<span class="lg"><svg width="26" height="10"><line x1="1" y1="5" x2="20" y2="5" stroke="#334155" stroke-width="1.6"/><path d="M18 1 L25 5 L18 9Z" fill="#334155"/></svg>Link</span><span class="muted tiny">(stands in for the app’s existing legend)</span>${S.experiment?`<span class="grow"></span><button class="link" data-act="overlay">Show signal</button>`:''}`;
+  }
+  let h=`<span class="lgtitle sig">${WAVE}Signal</span>`;
+  if(!S.answers.size)return h+`<span class="muted">Nothing read yet. Pick the flaky device and press Read; its lines appear as the answers come in.</span>`;
+  h+=BANDS.map(b=>`<span class="lg"><i style="background:${b.c}"></i>${b.label}</span>`).join('')+`<span class="lg"><i class="never"></i>Never heard</span><span class="lg"><i class="unk"></i>Can’t know</span>`;
+  if(an.islands.length)h+=`<span class="lg"><i class="cut"></i>Cut off</span>`;
+  h+=`<span class="lg"><i class="dimlink"></i>Links, dimmed</span>`;
+  const ends={split:'Each half: how well the device at that end hears the other.',gradient:'Colour at each end: how well that device hears the other.',lanes:'One lane per direction; the dot marks the device that listens.'}[S.ls];
+  h+=`<span class="muted" style="flex-basis:100%">${ends}${S.selected?'':' Thicker is stronger.'} <button class="link" data-act="linestyle">Line style…</button></span>`;
+  if(!S.selected)h+=`<span class="seg"><button class="${S.filter==='best2'?'on':''}" data-act="filter:best2">Best 2 each</button><button class="${S.filter==='all'?'on':''}" data-act="filter:all">All</button></span>`;
+  else h+=`<span class="muted">All lines of ${byId(S.selected).name}, with both numbers. <button class="link" data-act="desel">Show everyone</button></span>`;
+  return h;
+}
+
+// ---------- top bar ----------
+function readChip(){
+  if(!R)return '';
+  const pct=Math.round(R.i/R.q.length*100), where=R.scope==='all'?AREA:byId(R.scope).name;
+  return `<span class="chip read${S.writing?' paused':''}" data-act="open-signal" title="Signal read">${S.writing?'Paused':'Reading'} ${where} <span class="mini"><i style="width:${pct}%"></i></span>${R.i}/${R.q.length}<button class="x" data-act="stop" title="Stop (keeps the answers so far)">×</button></span>`;
+}
+function topHTML(){
+  const dongle=S.dongle==='on'?`<button class="chip" data-act="tab:mesh"><span class="d" style="background:#2f9e44"></span>Dongle</button>`:S.dongle==='demo'?`<button class="chip" data-act="tab:mesh" style="background:#f1e8ff;color:#4b1fa3"><span class="d" style="background:#7c3aed"></span>Demo</button>`:`<button class="chip" data-act="tab:mesh"><span class="d" style="border:1.5px solid #8a96a3"></span>No dongle</button>`;
+  return `<div class="brand"><i></i>Planner</div><span class="crumb">Riverside office ›</span><span class="sel">${AREA} ▾</span>
+  <div class="tools">${['Select','Walls','Place','Link'].map((t,i)=>`<span class="tool${i===0?' on':''}">${t}</span>`).join('')}</div><div class="grow"></div>
+  ${readChip()}
+  ${S.writing?`<span class="chip" style="background:#fff4e0;color:#7a4300"><span class="spin"></span>Writing setup · 3 devices</span>`:`<button class="tb" data-act="write" title="The app's existing write, here to show what a read does meanwhile">Write to devices</button>`}
+  ${S.experiment?`<button class="tb${S.overlay?' on':''}" data-act="overlay" title="Signal overlay on the plan">${WAVE}Signal</button>`:''}
+  ${dongle}<button class="tb" data-act="settings" title="Settings">⚙</button>`;
+}
+
+// ---------- pane ----------
+function tabs(){
+  if(!S.experiment)return `<div class="tabs"><button class="tab on">Mesh</button></div>`;
+  return `<div class="tabs"><button class="tab${S.tab==='mesh'?' on':''}" data-act="tab:mesh">Mesh</button><button class="tab${S.tab==='signal'?' on':''}" data-act="tab:signal">${WAVE}Signal <span class="xtag">Experiment</span></button></div>`;
+}
+function meshStub(){
+  const nb=['#0b7d6e','#4fae4a','#4fae4a','#e2b11f','#ec7330'];
+  return `<div class="sec mesh"><div class="row"><b>Dongle</b><span class="grow"></span>${S.dongle==='off'?`<button class="btn sm primary" data-act="connect">Connect</button>`:S.dongle==='demo'?'<span class="muted">Demo, simulated</span>':`<span class="muted">Connected</span><button class="btn sm" data-act="disconnect">Disconnect</button>`}</div></div>
+  <div class="sec mesh"><h3>Devices · ${devs.length}</h3><ul>${devs.slice(0,9).map((d,i)=>`<li><span class="d" style="width:8px;height:8px;border-radius:50%;background:${nb[i%5]}"></span>${d.name}<span class="grow"></span><span class="muted tiny">${TYPE[d.type].n}</span></li>`).join('')}<li class="muted">${devs.length-9} more…</li></ul><p class="muted tiny" style="margin:8px 0 0">The existing Mesh pane, unchanged. The dot is the existing “Nearby” band: how well the dongle hears each device.</p></div>`;
+}
+function nowText(){
+  if(S.writing)return `Paused while the setup is written; carries on by itself. <button class="link" data-act="finish-write">(mock: finish the write)</button>`;
+  if(R.waiting)return `Waiting for ${byId(R.cur.a).name} to answer…`;
+  return R.cur?`Asking ${byId(R.cur.a).name} about ${byId(R.cur.b).name}`:'Starting…';
+}
+function lastLine(){
+  const parts=[];
+  if(S.lastRead)parts.push(`Last read: ${S.lastRead.scope==='all'?AREA:byId(S.lastRead.scope).name} at ${S.lastRead.at}${S.lastRead.stopped?`, stopped at ${S.lastRead.done} of ${S.lastRead.total}`:''}`);
+  if(S.dead.size){const id=[...S.dead][0];parts.push(`<button class="link" data-act="read:${id}">Ask ${byId(id).name} again</button>`);}
+  parts.push('Only reads; answers are gone on reload');
+  return `<div class="muted tiny" style="margin-top:7px">${parts.join(' · ')}</div>`;
+}
+function readBar(){
+  const sel=S.selected?byId(S.selected):null;
+  if(R){
+    const pct=Math.round(R.i/R.q.length*100), where=R.scope==='all'?AREA:byId(R.scope).name;
+    return `<div class="sec rb"><div class="row"><b>${S.writing?'Paused':'Reading'} ${where}</b><span class="muted small">${R.i}/${R.q.length} · ${dur(left())} left</span><span class="grow"></span><button class="btn sm" data-act="stop" title="Keeps the answers so far">Stop</button></div><div class="bar${S.writing?' paused':''}"><i style="width:${pct}%"></i></div><div class="small muted">${nowText()}</div></div>`;
+  }
+  if(S.dongle==='off')return `<div class="sec rb"><div class="row"><button class="btn sm primary" disabled>Read</button><span class="small">Connect the dongle to read.</span><span class="grow"></span><button class="link" data-act="tab:mesh">Open Mesh</button></div>${lastLine()}</div>`;
+  const choice=sel?S.scope:'all', allQ=makeQueue(devs,'all').length, dq=sel?makeQueue(devs,sel.id).length:0;
+  const q=choice==='all'?allQ:dq, label=choice==='all'?AREA:sel.name;
+  const menu=S.scopeMenu?`<div class="menu">${sel?`<button class="mi${choice==='device'?' on':''}" data-act="scope:device"><b>${sel.name}</b><span class="muted small">Asks it about everyone, and everyone about it · ${dq} questions, ${dur(dq)}</span></button>`:`<div class="mi off"><b>One device</b><span class="muted small">Select a device on the plan first; it takes about a minute</span></div>`}<button class="mi${choice==='all'?' on':''}" data-act="scope:all"><b>Whole ${AREA}</b><span class="muted small">${devs.length} devices · ${allQ} questions, ${dur(allQ)}</span></button></div>`:'';
+  return `<div class="sec rb"><div class="row"><span class="split"><button class="btn sm primary" data-act="read" ${devs.length<2?'disabled':''}>Read ${label}</button><button class="btn sm primary caret" data-act="scopemenu" aria-label="Choose what to read" aria-expanded="${S.scopeMenu}">▾</button></span><span class="muted small">${q} questions · ${dur(q)}</span></div>${menu}${lastLine()}</div>`;
+}
+function names(list){const n=list.map(d=>d.name);return n.length<3?n.join(' and '):n.slice(0,-1).join(', ')+' and '+n[n.length-1];}
+function dirTxt(p,first){ // "how first hears the other / how the other hears first"
+  const t=d=>d.s==='num'?fmt(d.v):d.s==='never'?'never':'?';
+  const [x,y]=!first||p.a===first?[p.ab,p.ba]:[p.ba,p.ab];
+  const w=p.weakest!=null?band(p.weakest).label.toLowerCase():'';
+  return `${t(x)} / ${t(y)}${w?`, ${w}`:''}`;
+}
+function laterHTML(an){
+  if(!S.answers.size)return '';
+  const it=[];
+  for(const i of an.islands){
+    const rooms=[...new Set(i.members.map(m=>roomAt(m.x,m.y).name))];
+    const title=rooms.length===1&&i.members.length>1?`${rooms[0]} is cut off`:`${names(i.members)} ${i.members.length>1?'are':'is'} cut off`;
+    const b=i.bridge, inA=b&&i.members.includes(b.a), m=b&&(inA?b.a:b.b), o=b&&(inA?b.b:b.a);
+    it.push({sev:'bad',title,body:`${names(i.members)} ${i.members.length>1?'have':'has'} no link at fair or better to the other ${i.outside} devices. ${b?`Best way in: ${m.name} ↔ ${o.name}, ${dirTxt(b,m)}.`:'Nothing outside hears them at all.'}`,acts:b?[[`Show the gap`,`focus:${m.id}|${o.id}`]]:[]});
+  }
+  for(const x of an.deadInfo)it.push({sev:'off',title:`${x.d.name} isn’t answering`,body:`Gave up after two missed answers in a row. ${x.best?`${x.best.o.name} last heard it ${ago(x.best.r.age)}, so check its power.`:'Nobody has a record of it.'}`,acts:[[`Ask again`,`read:${x.d.id}`]]});
+  for(const x of an.thin){
+    const sv=an.settled(x.via.id);
+    it.push({sev:'warn',title:`${x.d.name} hangs on one link`,body:`Only ${x.via.name} at fair or better (${dirTxt(x.p,x.d)}). If that one fails, so does ${x.d.name}.${sv?'':` Read ${x.via.name} to see how it reaches the rest.`}`,acts:[['Show',`sel:${x.d.id}`]].concat(sv?[]:[[`Read ${x.via.name}`,`read:${x.via.id}`]])});
+  }
+  for(const x of an.refused)it.push({sev:'info',title:`${x.d.name} can’t report`,body:`It refused: “${x.reason}”. Others still report how they hear it.`,acts:[]});
+  for(const d of an.nomac)it.push({sev:'info',title:`${d.name} has no known MAC`,body:`It was added over Bluetooth, not through the dongle. We know what it hears; nobody can be asked about it.`,acts:[]});
+  if(S.moved.size)it.push({sev:'info',title:`${names([...S.moved].map(byId))} moved since the read`,body:'Its lines are faded. Read it again to update.',acts:[[`Read ${byId([...S.moved][0]).name}`,`read:${[...S.moved][0]}`]]});
+  const whole=S.lastRead&&S.lastRead.scope==='all'||R&&R.scope==='all';
+  if(an.judged>2)it.push({sev:'ok',title:`${an.good} of ${an.judged} devices have two or more links at fair or better`,body:whole?'':'Counting only devices read so far.',acts:[]});
+  if(!it.length)return '';
+  return `<div class="later"><div class="row"><h3 style="margin:0">What stands out${R?' so far':''}</h3><span class="grow"></span><span class="latertag">Later</span></div><p class="muted tiny" style="margin:2px 0 4px">Built once the rest is stable.</p>${it.map(x=>`<div class="find"><span class="ic ${x.sev}"></span><div><b>${x.title}</b>${x.body?`<p>${x.body}</p>`:''}${x.acts.length?`<div class="acts">${x.acts.map(([l,a])=>`<button class="link" data-act="${a}">${l}</button>`).join('')}</div>`:''}</div></div>`).join('')}</div>`;
+}
+
+// ---------- tables: compact in the Signal tab, full in the dialog ----------
+function cellInfo(a,b){
+  if(a===b)return {cls:'self',t:'',txt:'—'};
+  const d=dirOf(S.answers,a,b);
+  if(d.s==='num'){const bd=band(d.v);return {cls:d.r.age>OLD_S?'old':'',st:`background:${bd.c};color:${bd.fg}`,t:fmt(d.v),d};}
+  if(d.s==='never')return {cls:'nv',t:'·',d};
+  if(d.why==='nomac')return {cls:'nomac',t:'',d};
+  if(d.why==='notread')return {cls:'nr',t:'',d};
+  return {cls:'uk',t:d.why==='refused'?'✕':'?',d};
+}
+function cellTitle(a,b,x){
+  if(a===b)return a.name;
+  const d=x.d, w=d.s==='num'?fmt(d.v)+' dBm':d.s==='never'?'never heard':{nomac:'can’t ask (no MAC)',notread:'not read',refused:'refused',noanswer:'no answer',skipped:'skipped'}[d.why];
+  return `${a.name} hears ${b.name}: ${w}`;
+}
+function detailText(an){
+  if(!S.cell){
+    if(!S.selected)return `<span class="muted">Click a cell, or use the arrow keys, to see one pair both ways.</span>`;
+    const d=byId(S.selected), own=[...S.answers.entries()].find(([k,r])=>k.startsWith(d.id+'>')&&r.kind==='num');
+    const best=an.byDev.get(d.id).filter(p=>p.known).sort((x,y)=>y.rank-x.rank)[0];
+    const onArea=an.pairs.filter(p=>(p.a===d?p.ab:p.b===d?p.ba:null)?.s==='num').length;
+    const hears=own?`Hears ${plural(own[1].hears,'device')} in all${own[1].hears>onArea?`, ${own[1].hears-onArea} not on ${AREA}`:''}. `:'';
+    return `<b>${d.name}</b> · ${roomAt(d.x,d.y).name}. ${hears}${best?`Best link: ${an.other(best,d.id).name}, ${dirTxt(best,d)}.`:'Not read yet.'} <span class="muted">Its row: what it hears. Its column: who hears it.</span>`;
+  }
+  const a=devs[S.cell.r],b=devs[S.cell.c];
+  if(a===b)return `<span class="muted">${a.name} and itself. Move off the diagonal.</span>`;
+  const d=dirOf(S.answers,a,b), back=dirOf(S.answers,b,a);
+  const backTxt=back.s==='num'?`${fmt(back.v)} (${band(back.v).label.toLowerCase()})`:back.s==='never'?'never (no record)':{nomac:'unknown: no MAC',notread:'not read',refused:'refused',noanswer:'no answer',skipped:'skipped'}[back.why];
+  const other=`<span class="muted"> · Other way, ${b.name} hears ${a.name}: ${backTxt}.</span>`;
+  if(d.s==='num'){const r=d.r;return `<b>${a.name}</b> hears <b>${b.name}</b> at <b>${fmt(r.avg)} dBm</b> on average (lowest ${fmt(r.min)}, highest ${fmt(r.max)}) · ${band(r.avg).label} · last heard ${ago(r.age)}${r.age>OLD_S?' (an old record)':''} · ${a.name} hears ${plural(r.hears,'device')} in all.${other}`;}
+  if(d.s==='never')return `<b>${a.name}</b> has never heard <b>${b.name}</b> (no record).${other}`;
+  if(d.why==='nomac')return `Nobody can be asked about <b>${b.name}</b>: it was added over Bluetooth, so its MAC is unknown.`;
+  if(d.why==='refused')return `<b>${a.name}</b> refused: “${d.reason}”.${other}`;
+  if(d.why==='noanswer')return `<b>${a.name}</b> did not answer in time.${other}`;
+  if(d.why==='skipped')return `<b>${a.name}</b> was skipped after two missed answers in a row.${other}`;
+  return `Not read yet.`;
+}
+function gridTable(id,mini){
+  const fr=S.cell?S.cell.r:-1, fc=S.cell?S.cell.c:-1, si=S.selected?idx(S.selected):-1;
+  const lab=d=>mini?code(d):d.name+(d.mac===false?' (no MAC)':'');
+  let h=`<table class="mx${mini?' mini':''}" id="${id}" tabindex="0" aria-label="Signal table: rows hear columns"><tr><th class="corner">${mini?'':'hears →<br>↓ listener'}</th>${devs.map((d,c)=>`<th class="ch${c===fc||c===si?' on':''}" title="${d.name}"><span>${lab(d)}</span></th>`).join('')}</tr>`;
+  devs.forEach((a,r)=>{
+    h+=`<tr><th class="rh${r===fr||r===si?' on':''}" title="${a.name}">${lab(a)}</th>`;
+    devs.forEach((b,c)=>{
+      const x=cellInfo(a,b), f=r===fr&&c===fc?' focus':r===fc&&c===fr&&fr!==fc?' mirror':'', fade=si>=0&&r!==si&&c!==si?' fade':'';
+      h+=`<td class="${x.cls}${f}${fade}" style="${x.st||''}" data-act="cell:${r},${c}"${mini?` title="${cellTitle(a,b,x)}"`:''}>${mini?'':x.t}</td>`;
+    });
+    h+='</tr>';
+  });
+  return h+'</table>';
+}
+function gridCard(an){
+  const head=`<div class="row"><h3 style="margin:0">Connections</h3><span class="muted tiny">row hears column</span><span class="grow"></span><button class="btn sm" data-act="dialog" title="Open the full table in front (T)">⤢ Expand</button></div>`;
+  if(!S.answers.size&&!R)return `<div class="sec">${head}<p class="muted small" style="margin:8px 0 0">Read to fill the table: one row per listening device, one column per device it hears.</p></div>`;
+  return `<div class="sec">${head}<div class="gridwrap mini" id="gwm">${gridTable('mxm',true)}</div><div class="detail mini">${detailText(an)}</div></div>`;
+}
+const KEYS='Arrow keys move · <b>M</b> jumps to the other way · <b>Enter</b> selects the listener on the plan · <b>Esc</b> collapses · ◷ old record (over 10 min) · · never heard · ? no answer · ✕ refused · hatched: no MAC';
+function dialogHTML(an){
+  const sel=S.selected?byId(S.selected):null, label=(sel&&S.scope==='device')?sel.name:AREA;
+  let prog;
+  if(R){const pct=Math.round(R.i/R.q.length*100),where=R.scope==='all'?AREA:byId(R.scope).name;
+    prog=`<div class="dprog"><div class="row small"><b>${S.writing?'Paused':'Reading'} ${where}</b><span class="muted">${R.i} of ${R.q.length} · ${dur(left())} left</span><span class="grow"></span><button class="btn sm" data-act="stop" title="Keeps the answers so far">Stop</button></div><div class="bar${S.writing?' paused':''}"><i style="width:${pct}%"></i></div><div class="muted tiny">${nowText()} · Keeps going if you collapse this.</div></div>`;}
+  else prog=`<div class="dprog"><div class="row small"><span class="muted">${S.lastRead?`Last read: ${S.lastRead.scope==='all'?AREA:byId(S.lastRead.scope).name} at ${S.lastRead.at}.`:'Not read yet.'}</span><span class="grow"></span>${S.dongle==='off'?'<span class="muted">Connect the dongle to read.</span>':`<button class="btn sm primary" data-act="read">Read ${label}</button>`}</div></div>`;
+  return `<div class="modal"><div class="scrim light" data-act="dialog"></div><div class="dlg2" role="dialog" aria-label="Signal table"><div class="dhead"><b>Signal table · ${AREA}</b><span class="muted small">Each row listens; each column is the device it hears. Average dBm. The dashed cell is the same pair the other way.</span><span class="grow"></span><button class="btn sm" data-act="dialog" title="Collapse back into the Signal tab (Esc)">⤡ Collapse</button></div>${prog}<div class="gridwrap" id="gw">${gridTable('mx',false)}</div><div class="detail">${detailText(an)}</div><div class="keys">${KEYS}</div></div></div>`;
+}
+function paneHTML(an){
+  if(!S.experiment||S.tab==='mesh')return tabs()+meshStub();
+  let h=tabs();
+  if(S.dongle==='demo')h+=`<div class="banner demo">Demo: signal is made up from the distance between dots. Drag a dot, then read it again.</div>`;
+  return h+readBar()+gridCard(an)+laterHTML(an);
+}
+
+// ---------- settings: Experiments, with line style under Advanced ----------
+function lsPreview(k){
+  const ca=band(-62).c, cb=band(-84).c, wa=band(-62).w, wb=band(-84).w;
+  let s='';
+  if(k==='split')s=`<line x1="22" y1="18" x2="70" y2="18" stroke="${ca}" stroke-width="${wa}"/><line x1="70" y1="18" x2="118" y2="18" stroke="${cb}" stroke-width="${wb}"/>`;
+  else if(k==='gradient')s=`<defs><linearGradient id="lsg" x1="0" x2="1"><stop offset="0" stop-color="${ca}"/><stop offset="1" stop-color="${cb}"/></linearGradient></defs><rect x="22" y="${18-(wa+wb)/4}" width="96" height="${(wa+wb)/2}" fill="url(#lsg)"/>`;
+  else s=`<line x1="22" y1="14.5" x2="118" y2="14.5" stroke="${ca}" stroke-width="3"/><circle cx="22" cy="14.5" r="3" fill="${ca}"/><line x1="22" y1="21.5" x2="118" y2="21.5" stroke="${cb}" stroke-width="3"/><circle cx="118" cy="21.5" r="3" fill="${cb}"/>`;
+  const dot=x=>`<circle cx="${x}" cy="18" r="7.5" fill="#fff4cc" stroke="#b07d00" stroke-width="2"/>`;
+  return `<svg viewBox="0 0 140 36" width="140" height="36" aria-hidden="true">${s}${dot(14)}${dot(126)}</svg>`;
+}
+function advBody(){
+  const opts=[['split','Split ends','Each half takes the colour of how the device at that end hears the other.'],['gradient','Gradient','The colour runs from one end’s band to the other’s.'],['lanes','Two lanes','One thin line per direction; a dot marks the listener.']];
+  return `<div class="advb"><div class="small" style="font-weight:600">Line style on the plan</div><div class="muted tiny" style="margin:2px 0 8px">In each picture the left lamp hears the right one at −62 (good); the right lamp hears the left at −84 (weak).</div><div class="lsopts">${opts.map(([k,l,t])=>`<button class="lsopt${S.ls===k?' on':''}" data-act="ls:${k}" aria-pressed="${S.ls===k}">${lsPreview(k)}<b>${l}</b><span class="muted tiny">${t}</span></button>`).join('')}</div></div>`;
+}
+function settingsHTML(){
+  const items=[['general','General'],['plan','Plan'],['mesh','Mesh'],['experiments','Experiments']];
+  let body;
+  if(S.section==='experiments')body=`<h2>Experiments</h2><p class="muted small" style="margin:0">Features still being shaped. Each stays off until you turn it on.</p>
+    <div class="xcard"><div class="xrow"><div><b>Signal between devices</b><span class="tag">RSSI stats</span><p class="muted small" style="margin:4px 0">Ask the devices how well they hear each other, to find where a moved or extra device would help. It only reads: nothing on the devices changes.</p><span class="small">Adds a <b>Signal</b> tab next to Mesh and a <b>Signal</b> overlay on the plan.</span></div><button class="switch${S.experiment?' on':''}" data-act="exp" role="switch" aria-checked="${S.experiment}"><i></i></button></div>
+    ${S.experiment?`<div class="xon">On. <button class="link" data-act="goto-signal">Open the Signal tab</button></div><div class="adv"><button class="advh" data-act="adv" aria-expanded="${S.advOpen}">${S.advOpen?'▾':'▸'} Advanced</button>${S.advOpen?advBody():''}</div>`:''}</div>`;
+  else body=`<h2>${items.find(i=>i[0]===S.section)[1]}</h2><p class="muted">The existing settings, unchanged.</p>`;
+  return `<div class="modal"><div class="scrim" data-act="settings-close"></div><div class="dlg"><nav><div class="dlgt">Settings</div>${items.map(([k,l])=>`<button class="nav${S.section===k?' on':''}" data-act="nav:${k}">${l}</button>`).join('')}</nav><div class="dbody"><button class="xclose" data-act="settings-close">×</button>${body}</div></div></div>`;
+}
+
+// ---------- render ----------
+function render(){
+  const an=analyse(devs,S.answers,S.dead);
+  const keep=['gw','gwm'].map(id=>{const e=$('#'+id);return [id,e?e.scrollLeft:0,e?e.scrollTop:0];});
+  const ae=document.activeElement, fid=ae&&(ae.id==='mx'||ae.id==='mxm')?ae.id:null;
+  $('#top').innerHTML=topHTML();
+  $('#plan').classList.toggle('overlay',linesOn());
+  $('#layer').innerHTML=planLayer(an); updateFx();
+  $('#legend').innerHTML=legendHTML(an);
+  $('#pane').innerHTML=paneHTML(an);
+  $('#modal').innerHTML=S.settingsOpen?settingsHTML():(S.dialog&&S.experiment?dialogHTML(an):'');
+  for(const [id,l,t] of keep){const e=$('#'+id);if(e){e.scrollLeft=l;e.scrollTop=t;}}
+  if(fid&&$('#'+fid))$('#'+fid).focus({preventScroll:true});
+  document.querySelectorAll('#mockbar [data-act]').forEach(b=>{const [k,v]=b.dataset.act.split(':');b.classList.toggle('on',k==='state'&&v===S.state);});
+}
+function keepCellVisible(){
+  for(const [w,t] of [['gw','mx'],['gwm','mxm']]){
+    const td=document.querySelector(`#${t} td.focus`), gw=$('#'+w); if(!td||!gw)continue;
+    const rh=gw.querySelector('th.rh'), ch=gw.querySelector('th.ch');
+    const L=(rh?rh.offsetWidth:0)+4, T=(ch?ch.offsetHeight:0)+4;
+    const a=td.getBoundingClientRect(), b=gw.getBoundingClientRect();
+    if(a.right>b.right-4)gw.scrollLeft+=a.right-b.right+8;
+    if(a.left<b.left+L)gw.scrollLeft-=b.left+L-a.left;
+    if(a.bottom>b.bottom-4)gw.scrollTop+=a.bottom-b.bottom+8;
+    if(a.top<b.top+T)gw.scrollTop-=b.top+T-a.top;
+  }
+}
+
+// ---------- actions ----------
+function act(a,el){
+  const [k,v]=a.split(/:(.*)/s);
+  switch(k){
+    case 'state':setState(v);return;
+    case 'ls':S.ls=v;break;
+    case 'overlay':S.overlay=!S.overlay;if(S.overlay)S.tab='signal';break;
+    case 'tab':S.tab=v;if(v==='signal')S.overlay=true;break;
+    case 'settings':S.settingsOpen=true;break;
+    case 'settings-close':S.settingsOpen=false;break;
+    case 'nav':S.section=v;break;
+    case 'exp':S.experiment=!S.experiment;if(!S.experiment){if(R)finishRead(false,true);S.dialog=false;S.overlay=false;S.tab='mesh';}else{S.overlay=true;S.tab='signal';}break;
+    case 'adv':S.advOpen=!S.advOpen;break;
+    case 'linestyle':S.settingsOpen=true;S.section='experiments';S.advOpen=true;break;
+    case 'goto-signal':S.settingsOpen=false;S.tab='signal';S.overlay=true;break;
+    case 'scopemenu':S.scopeMenu=!S.scopeMenu;break;
+    case 'scope':S.scope=v;S.scopeMenu=false;break;
+    case 'read':{const sc=v||(S.selected&&S.scope==='device'?S.selected:'all');startRead(sc);S.scopeMenu=false;if(v)select(v);S.focus=null;break;}
+    case 'stop':if(R)finishRead(false,true);break;
+    case 'write':S.writing=true;clearTimeout(writeTimer);writeTimer=setTimeout(()=>{S.writing=false;resume();render();},3500);break;
+    case 'finish-write':S.writing=false;resume();break;
+    case 'open-signal':S.tab='signal';S.overlay=true;break;
+    case 'dialog':S.dialog=!S.dialog;if(S.dialog)setTimeout(()=>$('#mx')&&$('#mx').focus({preventScroll:true}),0);break;
+    case 'cell':{const [r,c]=v.split(',').map(Number);S.cell={r,c};S.focus=null;const tb=el&&el.closest('table');if(tb){const id=tb.id;setTimeout(()=>$('#'+id)&&$('#'+id).focus({preventScroll:true}),0);}break;}
+    case 'sel':select(v);break;
+    case 'desel':S.selected=null;S.focus=null;S.cell=null;break;
+    case 'focus':{const p=v.split('|');S.cell=null;S.focus=(S.focus&&S.focus[0]===p[0]&&S.focus[1]===p[1])?null:p;break;}
+    case 'filter':S.filter=v;break;
+    case 'connect':S.dongle='on';S.tab='signal';break;
+    case 'disconnect':S.dongle='off';if(R)finishRead(false,true);break;
+    case 'noop':return;
+  }
+  render();
+}
+document.addEventListener('pointerdown',e=>{if(e.button!==0)return;const el=e.target.closest('[data-act]');if(!el||el.disabled||el.closest('#plan'))return;e.preventDefault();act(el.dataset.act,el);});
+document.addEventListener('click',e=>{if(e.detail!==0)return;const el=e.target.closest('[data-act]');if(!el||el.disabled)return;act(el.dataset.act,el);});
+
+// plan: select, drag
+const svg=$('#plan'); let drag=null;
+function toSvg(e){const p=svg.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(svg.getScreenCTM().inverse());}
+svg.addEventListener('pointerdown',e=>{
+  const g=e.target.closest('[data-dev]');
+  if(!g){if(S.selected||S.focus||S.cell){S.selected=null;S.focus=null;S.cell=null;render();}return;}
+  drag={id:g.dataset.dev,x0:e.clientX,y0:e.clientY,moved:false};svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  if(!drag.moved&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<5)return;
+  drag.moved=true;const p=toSvg(e),d=byId(drag.id);d.x=Math.round(Math.min(965,Math.max(35,p.x)));d.y=Math.round(Math.min(605,Math.max(35,p.y)));render();
+});
+svg.addEventListener('pointerup',()=>{
+  if(!drag)return;const id=drag.id;
+  if(drag.moved){if([...S.answers.keys()].some(k=>k.split('>').includes(id)))S.moved.add(id);}
+  else{if(S.selected===id){S.selected=null;S.cell=null;}else select(id);if(S.experiment&&S.overlay)S.tab='signal';}
+  drag=null;render();
+});
+
+document.addEventListener('keydown',e=>{
+  const ae=document.activeElement;
+  if(ae&&(ae.id==='mx'||ae.id==='mxm')){
+    const n=devs.length, si=S.selected?idx(S.selected):-1;
+    const start=S.cell||{r:si>=0?si:0,c:si===0||si<0?1:0};
+    let {r,c}=start, hit=true;
+    const arrow=['ArrowRight','ArrowLeft','ArrowDown','ArrowUp'].includes(e.key);
+    if(arrow&&!S.cell){/* the first arrow press lands on a cell */}
+    else if(e.key==='ArrowRight')c=Math.min(n-1,c+1);else if(e.key==='ArrowLeft')c=Math.max(0,c-1);
+    else if(e.key==='ArrowDown')r=Math.min(n-1,r+1);else if(e.key==='ArrowUp')r=Math.max(0,r-1);
+    else if(e.key==='Home')c=0;else if(e.key==='End')c=n-1;
+    else if((e.key==='m'||e.key==='M')&&S.cell){[r,c]=[c,r];}
+    else if(e.key==='Enter'&&S.cell){select(devs[r].id);e.preventDefault();render();return;}
+    else hit=false;
+    if(hit){e.preventDefault();S.cell={r,c};render();keepCellVisible();return;}
+  }
+  if(e.key==='Escape'){if(S.settingsOpen)S.settingsOpen=false;else if(S.dialog)S.dialog=false;else if(S.scopeMenu)S.scopeMenu=false;else{S.cell=null;S.focus=null;S.selected=null;}render();}
+  if((e.key==='t'||e.key==='T')&&S.experiment&&!S.settingsOpen&&!e.metaKey&&!e.ctrlKey)act('dialog');
+});
+
+setState('overview');
+</script>
+</body>
+</html>
